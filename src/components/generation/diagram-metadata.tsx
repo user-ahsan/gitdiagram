@@ -20,43 +20,91 @@ const generatedDateFormatter = new Intl.DateTimeFormat("en", {
   year: "numeric",
 });
 
-// The browser's timezone is only known after hydration. Keep the server's
-// reserved date space empty, then reveal the final local value once.
-function localGeneratedTime(date: Date) {
-  return generatedTimeFormatter.format(date);
-}
-
 /**
- * "Generated Sep 22, 2026, 3:00 PM", in the reader's own time; `dateOnly`,
- * "Sep 22, 2026" (the time on hover).
+ * "Sep 22, 2026", in the reader's own time (the time of day on hover). The
+ * browser's timezone is only known after hydration: the server's reserved
+ * date space stays empty, then shows the final local value once.
  */
-export function GeneratedTime({
-  date,
-  dateOnly = false,
-}: {
-  date: Date;
-  dateOnly?: boolean;
-}) {
+export function GeneratedTime({ date }: { date: Date }) {
   const hydrated = useHydrated();
   return (
     <span
       className={styles.generatedTime}
       data-hydrated={hydrated}
-      data-date-only={dateOnly || undefined}
       aria-hidden={!hydrated}
     >
-      {!dateOnly && "Generated "}
       <time
         dateTime={date.toISOString()}
-        title={hydrated ? localGeneratedTime(date) : date.toISOString()}
+        title={
+          hydrated ? generatedTimeFormatter.format(date) : date.toISOString()
+        }
       >
-        {hydrated
-          ? dateOnly
-            ? generatedDateFormatter.format(date)
-            : localGeneratedTime(date)
-          : null}
+        {hydrated ? generatedDateFormatter.format(date) : null}
       </time>
     </span>
+  );
+}
+
+/**
+ * How old a diagram is, in plain words: "Generated 3 months ago".
+ * Returns null for a missing, invalid, or implausibly future date.
+ */
+export function diagramAgeLabel(date: Date, now = new Date()): string | null {
+  const generatedAt = date.getTime();
+  const currentTime = now.getTime();
+  if (!Number.isFinite(generatedAt) || !Number.isFinite(currentTime))
+    return null;
+
+  const elapsedMs = currentTime - generatedAt;
+  // Allow a little clock skew, but do not present a future date as an age.
+  if (elapsedMs < -5 * 60_000) return null;
+  if (elapsedMs < 60_000) return "Generated just now";
+
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 60)
+    return `Generated ${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24)
+    return `Generated ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `Generated ${days} ${days === 1 ? "day" : "days"} ago`;
+
+  if (days < 365) {
+    const months = Math.min(11, Math.max(1, Math.round(days / 30.44)));
+    return `Generated ${months} ${months === 1 ? "month" : "months"} ago`;
+  }
+
+  const years = Math.max(1, Math.floor(days / 365.25));
+  return `Generated ${years} ${years === 1 ? "year" : "years"} ago`;
+}
+
+/**
+ * The diagram age shown under the repository name, so a stored diagram
+ * does not look current just because its exact date is in Info.
+ */
+export function DiagramAge({ date }: { date?: Date }) {
+  const hydrated = useHydrated();
+  if (!date || !diagramAgeLabel(date)) return null;
+
+  return (
+    <p
+      className={styles.diagramAge}
+      data-hydrated={hydrated}
+      aria-hidden={!hydrated}
+    >
+      <time
+        dateTime={date.toISOString()}
+        title={
+          hydrated
+            ? `Generated ${generatedTimeFormatter.format(date)}`
+            : date.toISOString()
+        }
+      >
+        {hydrated ? diagramAgeLabel(date) : null}
+      </time>
+    </p>
   );
 }
 
